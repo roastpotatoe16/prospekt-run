@@ -1,0 +1,967 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Prospekt Run</title>
+<meta name="description" content="Plan and walk a prospect delivery round: stops on a street map, bag refills, the fastest walking route, GPS delivery detection and stats.">
+<meta name="theme-color" content="#0f1d4a">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="stylesheet" href="leaflet.css">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;600;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0c1330);--ink:light-dark(#0d1430,#eef1ff);--mute:light-dark(#5a6386,#a3abd0);--line:light-dark(#dfe3f2,#263063);--card:light-dark(#f1f3fb,#151f47);--navy:#0f1d4a;--blue:#2f5bff;--or:#ff6a00;--ok:#13a150;--bad:#d42a2a;--nav:62px;--safe:env(safe-area-inset-bottom,0px)}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.45 Archivo,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow:hidden}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:3px solid var(--or);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+#map{position:fixed;inset:0 0 calc(var(--nav) + var(--safe)) 0;z-index:0;background:#dfe3ea}
+.leaflet-control-attribution{font-size:10px}
+.fab{position:absolute;right:12px;z-index:500;display:flex;flex-direction:column;gap:10px;top:calc(env(safe-area-inset-top,0px) + 12px)}
+.fab button{width:48px;height:48px;border-radius:14px;border:0;background:var(--bg);color:var(--ink);box-shadow:0 2px 10px #0004;display:grid;place-items:center}
+.fab button.on{background:var(--or);color:#fff}
+.fab svg{width:24px;height:24px}
+#modeBanner{position:absolute;left:12px;right:72px;top:calc(env(safe-area-inset-top,0px) + 12px);z-index:500;background:var(--or);color:#fff;border-radius:12px;padding:10px 14px;font-weight:600;display:none;box-shadow:0 2px 10px #0004}
+.pin{width:16px;height:16px;border-radius:50%;background:var(--blue);border:2px solid #fff;box-shadow:0 0 0 1px #0f1d4a55;display:grid;place-items:center;font:700 9px/1 Archivo,system-ui,sans-serif;color:#fff;transform:translate(-50%,-50%);position:absolute;left:50%;top:50%}
+.pin.num{width:22px;height:22px;font-size:10px}
+.pin.next{width:30px;height:30px;background:var(--or);font-size:12px;box-shadow:0 0 0 6px #ff6a0040}
+.pin.done{background:#9aa1b8}
+.pin.skip{background:#e0a400}
+.pin.off{background:#fff;border-color:#8a90a6;color:#8a90a6}
+.pin.refill{border-radius:6px;background:var(--navy);width:28px;height:28px;font-size:12px;border-color:var(--or)}
+.pin.home{border-radius:6px;background:#fff;color:var(--navy);width:22px;height:22px;border-color:var(--navy)}
+.me{width:18px;height:18px;border-radius:50%;background:#1a73e8;border:3px solid #fff;box-shadow:0 0 0 2px #1a73e855,0 1px 4px #0006;transform:translate(-50%,-50%);position:absolute;left:50%;top:50%}
+</style>
+<div id="map"></div>
+<div class="fab">
+  <button id="bLocate" aria-label="Follow my position"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg></button>
+  <button id="bAdd" aria-label="Add or move stops by tapping the map"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M12 5v14M5 12h14"/></svg></button>
+  <button id="bSearch" aria-label="Search an address"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/></svg></button>
+  <button id="bFit" aria-label="Show all stops"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
+</div>
+<div id="modeBanner"></div>
+
+<style>
+#sheet{position:fixed;left:0;right:0;bottom:calc(var(--nav) + var(--safe));z-index:600;background:var(--bg);border-radius:20px 20px 0 0;box-shadow:0 -4px 24px #0003;max-height:46vh;overflow-y:auto;overscroll-behavior:contain;padding:8px 16px 16px}
+#sheet.tall{max-height:calc(100% - var(--nav) - var(--safe) - 70px)}
+#sheet.min .body{display:none}
+.grab{width:100%;height:22px;border:0;background:none;display:grid;place-items:center;margin:-4px 0 2px}
+.grab::before{content:"";width:44px;height:5px;border-radius:3px;background:var(--line)}
+h2{font-size:22px;line-height:1.1;margin:2px 0 10px;font-weight:800;letter-spacing:-.01em}
+h3{font-size:15px;margin:18px 0 8px;font-weight:800}
+.mute{color:var(--mute);font-size:14px}
+.figs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:8px 0 12px}
+.fig{background:var(--card);border-radius:12px;padding:8px 10px}
+.fig b{display:block;font-size:22px;line-height:1.1;font-weight:800}
+.fig span{font-size:13px;color:var(--mute)}
+.fig.hi{background:var(--navy);color:#fff}.fig.hi span{color:#c6cdf0}
+.fig.or{background:var(--or);color:#fff}.fig.or span{color:#ffe2cc}
+.btns{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.btn{min-height:44px;padding:0 16px;border-radius:12px;border:1.5px solid var(--line);background:var(--bg);font-weight:600}
+.btn.pri{background:var(--or);border-color:var(--or);color:#fff}
+.btn.dark{background:var(--navy);border-color:var(--navy);color:#fff}
+.btn.big{flex:1 1 100%;min-height:64px;font-size:22px;font-weight:800;border-radius:16px}
+.btn.grow{flex:1}
+.btn.warn{color:var(--bad);border-color:currentColor}
+.btn:disabled{opacity:.45}
+label.f{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 0;border-bottom:1px solid var(--line)}
+label.f input[type=number],label.f select{width:110px;min-height:44px;font-size:16px;border:1.5px solid var(--line);border-radius:10px;padding:0 10px;background:var(--bg);text-align:right}
+label.f input[type=checkbox]{width:24px;height:24px;accent-color:var(--or)}
+input[type=text],input[type=search],textarea{width:100%;min-height:44px;font-size:16px;border:1.5px solid var(--line);border-radius:10px;padding:8px 12px;background:var(--bg)}
+textarea{min-height:120px;font-size:13px}
+.chip{display:inline-block;padding:3px 10px;border-radius:99px;font-size:13px;font-weight:600;background:var(--card)}
+.chip.full{background:#ffe0cc;color:#8a3500}.chip.medium{background:#fff2c2;color:#6b5200}.chip.empty{background:#dff5e6;color:#0b6b35}
+.next{display:flex;align-items:center;gap:12px;background:var(--navy);color:#fff;border-radius:16px;padding:12px 14px;margin:4px 0 8px}
+.next .k{font-size:13px;color:#c6cdf0}
+.next .t{font-size:20px;font-weight:800;line-height:1.15}
+.next .d{margin-left:auto;text-align:right;font-weight:800;font-size:22px;white-space:nowrap}
+.next.at{background:var(--ok)}
+.next.rf{background:var(--or)}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+</style>
+<section id="sheet"><button class="grab" id="grab" aria-label="Collapse or expand panel"></button><div class="body" id="body"></div></section>
+
+<style>
+#nav{position:fixed;left:0;right:0;bottom:0;height:calc(var(--nav) + var(--safe));padding-bottom:var(--safe);z-index:700;background:var(--navy);display:grid;grid-template-columns:repeat(4,1fr)}
+#nav button{border:0;background:none;color:#aeb7e3;font-size:13px;font-weight:600;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px}
+#nav button[aria-current=true]{color:#fff}
+#nav button[aria-current=true] svg{color:var(--or)}
+#nav svg{width:24px;height:24px}
+</style>
+<nav id="nav">
+  <button data-tab="run" aria-current="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg>Round</button>
+  <button data-tab="stops"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 6h13M8 12h13M8 18h13"/><circle cx="4" cy="6" r="1"/><circle cx="4" cy="12" r="1"/><circle cx="4" cy="18" r="1"/></svg>Stops</button>
+  <button data-tab="stats"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>Stats</button>
+  <button data-tab="set"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>Settings</button>
+</nav>
+
+<style>
+#dlg{position:fixed;inset:0;z-index:900;background:#0008;display:none;align-items:flex-end;justify-content:center}
+#dlg.open{display:flex}
+#dlg .box{background:var(--bg);width:100%;max-width:560px;border-radius:20px 20px 0 0;padding:18px 16px calc(18px + var(--safe));max-height:88vh;overflow-y:auto}
+#toast{position:fixed;left:12px;right:72px;top:calc(env(safe-area-inset-top,0px) + 12px);z-index:950;background:var(--navy);color:#fff;border-radius:12px;padding:12px 14px;display:none;align-items:center;gap:10px;box-shadow:0 4px 18px #0005}
+#toast.open{display:flex}
+#toast button{margin-left:auto;background:none;border:1.5px solid #fff8;color:#fff;border-radius:10px;min-height:40px;padding:0 12px;font-weight:700}
+.list{list-style:none;margin:0;padding:0}
+.list li{display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--line)}
+.list li .nm{flex:1}
+.list li .nm small{display:block;color:var(--mute);font-size:13px}
+.list li button{min-height:40px}
+.dot{width:12px;height:12px;border-radius:50%;background:var(--blue);flex:none}
+.dot.done{background:#9aa1b8}.dot.off{background:#fff;border:2px solid #8a90a6}
+details.st{border-bottom:1px solid var(--line)}
+details.st summary{padding:12px 0;font-weight:700;display:flex;gap:8px;align-items:center;min-height:44px;cursor:pointer}
+details.st summary span{margin-left:auto;color:var(--mute);font-weight:500;font-size:14px}
+.bars{display:grid;grid-template-columns:repeat(14,minmax(0,1fr));gap:4px;align-items:end;height:110px;margin:8px 0 2px}
+.bars div{background:var(--blue);border-radius:4px 4px 0 0;min-height:2px;position:relative}
+.bars div.we{background:var(--or)}
+.bl{display:grid;grid-template-columns:repeat(14,minmax(0,1fr));gap:4px;font-size:11px;color:var(--mute);text-align:center}
+.spd{display:grid;grid-template-columns:5.5em minmax(0,1fr) 5em;gap:8px;align-items:center;margin:6px 0;font-size:14px}
+.spd .tr{height:14px;background:var(--card);border-radius:7px;overflow:hidden}
+.spd .tr i{display:block;height:100%;background:var(--or)}
+.note{font-size:13px;color:var(--mute);margin:6px 0}
+</style>
+<div id="dlg" role="dialog" aria-modal="true"><div class="box" id="dlgBox"></div></div>
+<div id="toast"><span id="toastMsg"></span><button id="toastBtn">Undo</button></div>
+
+<script src="leaflet.js"></script>
+<script>
+{
+/* ============ helpers ============ */
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const now = () => Date.now();
+const rad = x => x * Math.PI / 180;
+function hav(a, b) {
+  const dLa = rad(b.lat - a.lat), dLo = rad(b.lng - a.lng);
+  const h = Math.sin(dLa / 2) ** 2 + Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(dLo / 2) ** 2;
+  return 2 * 6371000 * Math.asin(Math.min(1, Math.sqrt(h)));
+}
+const median = a => { if (!a.length) return null; const s = [...a].sort((x, y) => x - y), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
+function fmtDur(sec) {
+  if (sec == null || !isFinite(sec)) return '–';
+  sec = Math.round(sec);
+  const h = Math.floor(sec / 3600), m = Math.floor(sec % 3600 / 60), s = sec % 60;
+  if (h) return h + ' h ' + String(m).padStart(2, '0') + ' min';
+  if (m >= 10) return m + ' min';
+  if (m) return m + ':' + String(s).padStart(2, '0') + ' min';
+  return s + ' s';
+}
+const fmtClock = t => new Date(t).toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'});
+const fmtDist = m => m == null ? '–' : m >= 1000 ? (m / 1000).toFixed(m >= 10000 ? 0 : 1) + ' km' : Math.round(m) + ' m';
+const dayStart = (t = now()) => { const d = new Date(t); d.setHours(0, 0, 0, 0); return d.getTime(); };
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+/* ============ district from the PDF (Langen-Linden) ============ */
+const DISTRICT = [
+  ['Friedrich-Ebert-Straße', '1'],
+  ['Beethovenstraße', '1-28, 30, 32-34A'],
+  ['Friedrich-Ebert-Straße', '2-28, 30, 32, 34, 36, 38, 40, 42'],
+  ['Humperdinckstraße', '2-12'],
+  ['Mierendorffstraße', '1-28'],
+  ['Mozartweg', '1-17'],
+  ['Mörfelder Landstraße', '4-6, 8-10, 12, 14, 16-16A, 18, 20, 22, 24-26, 28'],
+  ['Robert-Koch-Straße', '1-34'],
+  ['Rudolf-Breitscheid-Straße', '1-24'],
+  ['Unter den Eichen', '1, 3, 5, 7, 9'],
+  ['Wernerplatz', '1-8'],
+  ['Wilhelm-Burk-Straße', '1-22'],
+  ['Berliner Allee', '10-24, 26, 36-38A'],
+];
+const normHn = s => String(s).toLowerCase().replace(/\s+/g, '');
+const baseHn = s => (String(s).match(/^\d+/) || [''])[0];
+function expandSpec(spec) {
+  const items = spec.split(',').map(x => x.trim()).filter(Boolean);
+  const parsed = items.map(it => it.match(/^(\d+)([a-z]?)(?:-(\d+)([a-z]?))?$/i)).filter(Boolean);
+  // A row with several items whose numbers all share one parity lists one side of the street only.
+  const ends = parsed.flatMap(m => m[3] ? [+m[1], +m[3]] : [+m[1]]);
+  const oneSide = parsed.length > 1 && ends.every(n => n % 2 === ends[0] % 2) ? ends[0] % 2 : null;
+  const out = new Set();
+  for (const m of parsed) {
+    const a = +m[1], as = (m[2] || '').toLowerCase(), b = m[3] ? +m[3] : null, bs = (m[4] || '').toLowerCase();
+    if (b == null) { out.add(a + as); continue; }
+    if (a === b) { out.add(String(a)); if (as) out.add(a + as); if (bs) out.add(b + bs); continue; }
+    for (let n = a; n <= b; n++) if (oneSide == null || n % 2 === oneSide) out.add(String(n));
+    if (as) out.add(a + as);
+    if (bs) out.add(b + bs);
+  }
+  return out;
+}
+function districtWanted() {
+  const w = new Map();
+  for (const [st, spec] of DISTRICT) {
+    if (!w.has(st)) w.set(st, new Set());
+    for (const h of expandSpec(spec)) w.get(st).add(h);
+  }
+  return w;
+}
+
+/* ============ data ============ */
+const KEY = 'prospektrun.v1';
+const DEF = {full: 150, medium: 75, empty: 20, spFull: 4.2, spMed: 4.6, spEmpty: 5.0, useMeasured: true,
+  refillMin: 5, deliverSec: 20, radius: 15, auto: true, detour: 1.3, startFrom: 'gps', homeAddr: 'Beethovenstraße 12, 63225 Langen', sound: true};
+function migrate(j) {
+  j = j && typeof j === 'object' ? j : {};
+  j.s = Object.assign({}, DEF, j.s || {});
+  j.stops = Array.isArray(j.stops) ? j.stops : [];
+  j.log = Array.isArray(j.log) ? j.log : [];          // [time, stopId, prospects, secondsAtStop|null]
+  j.refills = Array.isArray(j.refills) ? j.refills : []; // [time, seconds]
+  j.rounds = Array.isArray(j.rounds) ? j.rounds : [];
+  j.spd = j.spd || {};
+  for (const k of ['full', 'medium', 'empty']) j.spd[k] = j.spd[k] || {m: 0, s: 0};
+  j.home = j.home || null; j.refill = j.refill || null; j.run = j.run || null; j.nid = j.nid || 1;
+  return j;
+}
+let D;
+try { D = migrate(JSON.parse(localStorage.getItem(KEY))); } catch (e) { D = migrate({}); }
+let saveT = 0, storageOk = true;
+function saveNow() { try { localStorage.setItem(KEY, JSON.stringify(D)); storageOk = true; } catch (e) { if (storageOk) toast('Could not save on this phone (storage blocked or full). Export a backup in Settings.'); storageOk = false; } }
+function save() { clearTimeout(saveT); saveT = setTimeout(saveNow, 250); }
+addEventListener('pagehide', saveNow);
+document.addEventListener('visibilitychange', () => { if (document.hidden) saveNow(); });
+const stopById = id => D.stops.find(s => s.id === id);
+
+/* ============ bag + speeds ============ */
+const LV = {full: 'Full bag', medium: 'Medium bag', empty: 'Almost empty'};
+function level(load) { const s = D.s; if (load >= (s.full + s.medium) / 2) return 'full'; if (load >= (s.medium + s.empty) / 2) return 'medium'; return 'empty'; }
+const measured = lv => { const b = D.spd[lv]; return b.s >= 120 ? b.m / b.s : null; }; // m/s, needs 2 min of data
+const manual = lv => ({full: D.s.spFull, medium: D.s.spMed, empty: D.s.spEmpty})[lv] / 3.6;
+const speed = lv => (D.s.useMeasured && measured(lv)) || manual(lv);
+function stopSec() { const d = D.log.filter(e => e[3] != null).slice(-300).map(e => e[3]); return d.length >= 5 ? median(d) : D.s.deliverSec; }
+const refillSec = () => D.s.refillMin * 60;
+
+/* ============ route planning ============ */
+// Fixed-start path improvement. p[0] is fixed; if openEnd the path may end anywhere, else p[last] is fixed.
+function twoOpt(p, d, openEnd) {
+  const V = -1, dd = (a, b) => (a === V || b === V) ? 0 : d(a, b);
+  if (openEnd) p.push(V);
+  for (let pass = 0, imp = true; imp && pass < 60; pass++) {
+    imp = false;
+    for (let i = 1; i < p.length - 2; i++) for (let k = i + 1; k < p.length - 1; k++) {
+      const delta = dd(p[i - 1], p[k]) + dd(p[i], p[k + 1]) - dd(p[i - 1], p[i]) - dd(p[k], p[k + 1]);
+      if (delta < -0.01) { let x = i, y = k; while (x < y) { [p[x], p[y]] = [p[y], p[x]]; x++; y--; } imp = true; }
+    }
+  }
+  if (openEnd) p.pop();
+  return p;
+}
+function orOpt(p, d, openEnd) {
+  const V = -1, dd = (a, b) => (a === V || b === V) ? 0 : d(a, b);
+  if (openEnd) p.push(V);
+  for (let guard = 0; guard < 400; guard++) {
+    let moved = false;
+    outer: for (let len = 1; len <= 3; len++) for (let i = 1; i + len < p.length; i++) {
+      const a = p[i - 1], s0 = p[i], s1 = p[i + len - 1], b = p[i + len];
+      const gain = dd(a, s0) + dd(s1, b) - dd(a, b);
+      for (let j = 0; j < p.length - 1; j++) {
+        if (j >= i - 1 && j <= i + len - 1) continue;
+        const c = p[j], e = p[j + 1];
+        const add1 = dd(c, s0) + dd(s1, e) - dd(c, e), add2 = dd(c, s1) + dd(s0, e) - dd(c, e);
+        if (Math.min(add1, add2) < gain - 0.01) {
+          const seg = p.splice(i, len); if (add2 < add1) seg.reverse();
+          const at = j < i ? j + 1 : j + 1 - len; p.splice(at, 0, ...seg); moved = true; break outer;
+        }
+      }
+    }
+    if (!moved) break;
+  }
+  if (openEnd) p.pop();
+  return p;
+}
+// Simulates walking a list of steps: returns time, distance, refills and ETA per step.
+function simulate(from, load, steps, startT = now()) {
+  let t = 0, dist = 0, pos = from, refills = 0; const C = D.s.full, sd = stopSec(), eta = [];
+  for (const st of steps) {
+    const target = st.t === 'r' ? D.refill : stopById(st.id);
+    if (!target) { eta.push(null); continue; }
+    const m = hav(pos, target) * D.s.detour;
+    t += m / speed(level(load)); dist += m; pos = target;
+    if (st.t === 'r') { t += refillSec(); load = C; refills++; }
+    else { t += sd; load = Math.max(0, load - (target.count || 1)); }
+    eta.push(startT + t * 1000);
+  }
+  return {time: t, dist, refills, eta, endLoad: load};
+}
+function plan(start, load0, stopList) {
+  const n = stopList.length;
+  if (!n) return {steps: [], time: 0, dist: 0, refills: 0};
+  const R = D.refill || start, C = Math.max(1, D.s.full);
+  const pts = [start, ...stopList, R], N = pts.length, RI = N - 1, det = D.s.detour;
+  const M = new Float64Array(N * N);
+  for (let i = 0; i < N; i++) for (let j = i + 1; j < N; j++) M[i * N + j] = M[j * N + i] = hav(pts[i], pts[j]) * det;
+  const d = (a, b) => M[a * N + b];
+  const cnt = i => Math.min(C, Math.max(1, stopList[i - 1].count || 1));
+  const sd = stopSec(), rs = refillSec();
+  function tour(from) { // nearest neighbour, then improve
+    const left = new Set(); for (let i = 1; i <= n; i++) left.add(i);
+    const p = [from]; let cur = from;
+    while (left.size) { let best = -1, bd = Infinity; for (const j of left) { const x = d(cur, j); if (x < bd) { bd = x; best = j; } } p.push(best); left.delete(best); cur = best; }
+    twoOpt(p, d, true); orOpt(p, d, true); twoOpt(p, d, true);
+    return p.slice(1);
+  }
+  // Split one visiting order into bag-sized trips with the fewest seconds (load-dependent walking speed).
+  function split(order, from, load, pre) {
+    const L = order.length, dp = new Float64Array(L + 1).fill(Infinity), par = new Int32Array(L + 1).fill(-1);
+    dp[0] = pre;
+    for (let i = 0; i < L; i++) {
+      if (dp[i] === Infinity) continue;
+      let pos = i === 0 ? from : RI, ld = i === 0 ? load : C, used = 0, t = 0;
+      const cap = ld;
+      for (let j = i; j < L; j++) {
+        const s = order[j], c = cnt(s);
+        if (used + c > cap) break;
+        t += d(pos, s) / speed(level(ld)) + sd; ld -= c; used += c; pos = s;
+        const tail = j === L - 1 ? 0 : d(s, RI) / speed(level(ld)) + rs;
+        if (dp[i] + t + tail < dp[j + 1]) { dp[j + 1] = dp[i] + t + tail; par[j + 1] = i; }
+      }
+    }
+    if (dp[L] === Infinity) return null;
+    const segs = []; for (let j = L; j > 0; j = par[j]) segs.unshift(order.slice(par[j], j));
+    return segs;
+  }
+  function build(order) {
+    const opts = [];
+    const a = split(order, 0, load0, 0); if (a) opts.push({segs: a, pre: false});
+    const b = split(order, RI, C, d(0, RI) / speed(level(load0)) + rs); if (b) opts.push({segs: b, pre: true});
+    let best = null;
+    for (const o of opts) {
+      o.segs = o.segs.map((sg, k) => {
+        const from = (k === 0 && !o.pre) ? 0 : RI, last = k === o.segs.length - 1;
+        const p = [from, ...sg]; if (!last) p.push(RI);
+        twoOpt(p, d, last); orOpt(p, d, last);
+        return p.filter(x => x !== 0 && x !== RI);
+      });
+      const steps = [];
+      if (o.pre) steps.push({t: 'r'});
+      o.segs.forEach((sg, k) => { if (k) steps.push({t: 'r'}); for (const i of sg) steps.push({t: 's', id: stopList[i - 1].id}); });
+      const sim = simulate(start, load0, steps);
+      if (!best || sim.time < best.time) best = {steps, ...sim};
+    }
+    return best;
+  }
+  let best = build(tour(0));
+  if (D.refill && hav(start, R) > 30) { const alt = build(tour(RI)); if (alt && (!best || alt.time < best.time)) best = alt; }
+  return best;
+}
+
+/* ============ map ============ */
+const LANGEN = [49.9955, 8.6585];
+const map = L.map('map', {zoomControl: false, attributionControl: true}).setView(D.home ? [D.home.lat, D.home.lng] : LANGEN, 16);
+L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom: 19, attribution: '© OpenStreetMap'}).addTo(map);
+const stopLayer = L.layerGroup().addTo(map);
+const planLine = L.polyline([], {color: '#0f1d4a', weight: 2, opacity: .55, dashArray: '4 6'}).addTo(map);
+const legLine = L.polyline([], {color: '#ff6a00', weight: 6, opacity: .9}).addTo(map);
+const accCircle = L.circle(LANGEN, {radius: 1, color: '#1a73e8', weight: 1, fillOpacity: .12, opacity: .4});
+const meMarker = L.marker(LANGEN, {icon: L.divIcon({className: '', html: '<div class="me"></div>', iconSize: [0, 0]}), interactive: false, zIndexOffset: 1000});
+let refillMarker = null, homeMarker = null, markers = new Map();
+let editMode = false, pickMode = null, follow = false, preview = null;
+
+function stepNumbers() {
+  const steps = D.run ? D.run.steps : preview ? preview.steps : null, numbers = new Map();
+  if (steps) { let k = 0; steps.forEach(st => { if (st.t === 's') numbers.set(st.id, ++k); }); }
+  return numbers;
+}
+function pinClass(s) {
+  const r = D.run;
+  if (s.off) return 'off';
+  if (r) {
+    if (r.done.includes(s.id)) return 'done';
+    const cur = r.steps[r.i];
+    if (cur && cur.t === 's' && cur.id === s.id) return 'next';
+    if (r.skipped.includes(s.id)) return 'skip';
+  }
+  return '';
+}
+function drawStops() {
+  stopLayer.clearLayers(); markers.clear();
+  const nums = stepNumbers(), z = map.getZoom();
+  for (const s of D.stops) {
+    const cls = pinClass(s), n = nums.get(s.id);
+    const showN = n && (cls === 'next' || z >= 17);
+    const icon = L.divIcon({className: '', iconSize: [0, 0], html: `<div class="pin ${cls} ${showN ? 'num' : ''}">${showN ? n : ''}</div>`});
+    const m = L.marker([s.lat, s.lng], {icon, draggable: editMode, zIndexOffset: cls === 'next' ? 900 : 0, keyboard: false});
+    m.on('click', () => openStop(s.id));
+    m.on('dragend', () => { const p = m.getLatLng(); s.lat = p.lat; s.lng = p.lng; preview = null; save(); drawPlan(); });
+    m.addTo(stopLayer); markers.set(s.id, m);
+  }
+  if (refillMarker) refillMarker.remove(); refillMarker = null;
+  if (D.refill) refillMarker = L.marker([D.refill.lat, D.refill.lng], {icon: L.divIcon({className: '', iconSize: [0, 0], html: '<div class="pin refill">R</div>'}), zIndexOffset: 800})
+    .on('click', () => toast('Refill point' + (D.refill.label ? ': ' + D.refill.label : ''))).addTo(map);
+  if (homeMarker) homeMarker.remove(); homeMarker = null;
+  if (D.home && (!D.refill || hav(D.home, D.refill) > 10)) homeMarker = L.marker([D.home.lat, D.home.lng], {icon: L.divIcon({className: '', iconSize: [0, 0], html: '<div class="pin home">H</div>'})}).addTo(map);
+  drawPlan();
+}
+function drawPlan() {
+  const r = D.run, steps = r ? r.steps.slice(r.i) : preview ? preview.steps : [];
+  const pts = [];
+  if (r && me) pts.push([me.lat, me.lng]);
+  else if (!r && preview && preview.from) pts.push([preview.from.lat, preview.from.lng]);
+  for (const st of steps) { const p = st.t === 'r' ? D.refill : stopById(st.id); if (p) pts.push([p.lat, p.lng]); }
+  planLine.setLatLngs(pts);
+}
+map.on('zoomend', () => { const z = map.getZoom(); if ((z >= 17) !== (lastZ >= 17)) drawStops(); lastZ = z; });
+let lastZ = map.getZoom();
+map.on('dragstart', () => { if (follow) { follow = false; $('#bLocate').classList.remove('on'); } });
+map.on('click', e => onMapTap(e.latlng));
+function fitAll() {
+  const pts = D.stops.map(s => [s.lat, s.lng]); if (D.refill) pts.push([D.refill.lat, D.refill.lng]);
+  if (pts.length) map.fitBounds(pts, {paddingTopLeft: [20, 70], paddingBottomRight: [20, sheetH() + 20], maxZoom: 18});
+}
+const sheetH = () => $('#sheet').offsetHeight;
+// Keep a point centred in the part of the map that the bottom panel doesn't cover.
+function followTo(p, animate = true) { const pt = map.project([p.lat, p.lng]).add([0, sheetH() / 2]); map.panTo(map.unproject(pt), {animate}); }
+
+/* ============ geocoding (OpenStreetMap Nominatim + Overpass) ============ */
+const VIEWBOX = '8.60,50.03,8.74,49.95';
+async function geoSearch(q) {
+  const u = 'https://nominatim.openstreetmap.org/search?format=jsonv2&addressdetails=1&limit=6&countrycodes=de&viewbox=' + VIEWBOX + '&q=' + encodeURIComponent(q);
+  const r = await fetch(u, {headers: {'Accept-Language': 'de'}}); if (!r.ok) throw new Error('search ' + r.status);
+  return (await r.json()).map(x => ({lat: +x.lat, lng: +x.lon, label: shortAddr(x) || x.display_name, full: x.display_name, hn: x.address && x.address.house_number}));
+}
+async function geoReverse(p) {
+  try {
+    const r = await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=18&addressdetails=1&lat=${p.lat}&lon=${p.lng}`, {headers: {'Accept-Language': 'de'}});
+    return shortAddr(await r.json());
+  } catch (e) { return null; }
+}
+function shortAddr(x) { const a = x && x.address; if (!a) return null; const road = a.road || a.pedestrian || a.footway || a.square || ''; return road ? (road + (a.house_number ? ' ' + a.house_number : '')) : null; }
+async function overpass(q) {
+  for (const host of ['https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter']) {
+    try {
+      const r = await fetch(host, {method: 'POST', body: 'data=' + encodeURIComponent(q), headers: {'Content-Type': 'application/x-www-form-urlencoded'}});
+      if (r.ok) return await r.json();
+    } catch (e) {}
+  }
+  throw new Error('Overpass not reachable');
+}
+async function fetchLeg(a, b) {
+  try {
+    const r = await fetch(`https://routing.openstreetmap.de/routed-foot/route/v1/driving/${a.lng},${a.lat};${b.lng},${b.lat}?overview=full&geometries=geojson`);
+    const j = await r.json();
+    if (j.routes && j.routes[0]) return {pts: j.routes[0].geometry.coordinates.map(c => [c[1], c[0]]), m: j.routes[0].distance};
+  } catch (e) {}
+  return null;
+}
+
+/* ============ GPS ============ */
+let me = null, watchId = null, lastFix = null, liveSpeed = null, legFor = null, legM = null;
+function startGps() {
+  if (watchId != null) return true;
+  if (!navigator.geolocation) { toast('This browser has no GPS access.'); return false; }
+  watchId = navigator.geolocation.watchPosition(onFix, err => {
+    if (err.code === 1) { toast('Location is blocked. Allow it for this site in Chrome settings.'); stopGps(); }
+  }, {enableHighAccuracy: true, maximumAge: 2000, timeout: 20000});
+  return true;
+}
+function stopGps() { if (watchId != null) navigator.geolocation.clearWatch(watchId); watchId = null; }
+function getFix(ms = 9000) {
+  if (me && now() - me.t < 30000) return Promise.resolve(me);
+  startGps();
+  return new Promise(res => {
+    const t0 = now(), iv = setInterval(() => { if (me && me.t >= t0 - 30000) { clearInterval(iv); res(me); } else if (now() - t0 > ms) { clearInterval(iv); res(null); } }, 300);
+  });
+}
+function onFix(pos) {
+  const c = pos.coords, p = {lat: c.latitude, lng: c.longitude, acc: c.accuracy, t: pos.timestamp || now()};
+  me = p;
+  meMarker.setLatLng([p.lat, p.lng]); accCircle.setLatLng([p.lat, p.lng]).setRadius(p.acc);
+  if (!map.hasLayer(meMarker)) { meMarker.addTo(map); accCircle.addTo(map); }
+  if (follow) followTo(p);
+  if (D.run) runFix(p);
+}
+
+/* ============ the round ============ */
+let undoSnap = null, wake = null;
+async function keepAwake() { try { if (D.run && 'wakeLock' in navigator && !wake) { wake = await navigator.wakeLock.request('screen'); wake.addEventListener('release', () => wake = null); } } catch (e) {} }
+document.addEventListener('visibilitychange', () => { if (!document.hidden) keepAwake(); });
+function curStep() { const r = D.run; return r && r.steps[r.i]; }
+function curTarget() { const st = curStep(); return st ? (st.t === 'r' ? D.refill : stopById(st.id)) : null; }
+function beep(f = 880) {
+  try { navigator.vibrate && navigator.vibrate(120); } catch (e) {}
+  if (!D.s.sound) return;
+  try { const ac = beep.ac || (beep.ac = new AudioContext()); const o = ac.createOscillator(), g = ac.createGain(); o.frequency.value = f; g.gain.value = .15; o.connect(g); g.connect(ac.destination); o.start(); o.stop(ac.currentTime + .15); } catch (e) {}
+}
+function runFix(p) {
+  const r = D.run;
+  // walking speed, bucketed by how full the bag is
+  if (lastFix && p.acc <= 25) {
+    const dt = (p.t - lastFix.t) / 1000;
+    if (dt >= 1 && dt <= 30) {
+      const dm = hav(lastFix, p), v = dm / dt;
+      if (v >= 0.5 && v <= 2.6 && !r.arrivedAt) { const b = D.spd[level(r.load)]; b.m += dm; b.s += dt; r.dist += dm; liveSpeed = liveSpeed == null ? v : liveSpeed * .7 + v * .3; }
+      else if (v < 0.5) liveSpeed = liveSpeed == null ? 0 : liveSpeed * .7;
+    }
+  }
+  if (p.acc <= 25 && (!lastFix || p.t - lastFix.t >= 1000)) lastFix = p;
+  const tg = curTarget();
+  if (tg) {
+    const dist = hav(p, tg), st = curStep();
+    if (D.s.auto && p.acc <= 30) {
+      if (!r.arrivedAt && dist <= D.s.radius) { r.arrivedAt = now(); beep(st.t === 'r' ? 520 : 880); render(); }
+      else if (r.arrivedAt && dist > D.s.radius + Math.max(8, p.acc / 2)) { st.t === 'r' ? refillDone(true) : delivered(true); return; }
+    }
+    if (legFor !== r.i || (legFrom && hav(legFrom, p) > 60 && !r.arrivedAt)) loadLeg();
+  }
+  drawPlan(); tick(); save();
+}
+let legFrom = null;
+async function loadLeg() {
+  const r = D.run, tg = curTarget(); legFor = r ? r.i : null;
+  if (!r || !tg || !me) { legLine.setLatLngs([]); legM = null; return; }
+  legFrom = me; const want = r.i;
+  legLine.setLatLngs([[me.lat, me.lng], [tg.lat, tg.lng]]); legM = null;
+  const leg = await fetchLeg(me, tg);
+  if (D.run && D.run.i === want && leg) { legLine.setLatLngs(leg.pts); legM = leg.m; tick(); }
+}
+function snapshot() { return {run: JSON.stringify(D.run), log: D.log.length, refills: D.refills.length, spd: JSON.stringify(D.spd)}; }
+function restore(s) { D.run = JSON.parse(s.run); D.log.length = s.log; D.refills.length = s.refills; D.spd = JSON.parse(s.spd); save(); legFor = null; afterStep(); }
+function delivered(auto) {
+  const r = D.run, st = curStep(); if (!r || !st || st.t !== 's') return;
+  const s = stopById(st.id); undoSnap = snapshot();
+  const secs = r.arrivedAt ? Math.round((now() - r.arrivedAt) / 1000) : null;
+  const c = s ? (s.count || 1) : 1;
+  D.log.push([now(), st.id, c, secs != null && secs <= 600 ? secs : null]);
+  if (!r.done.includes(st.id)) r.done.push(st.id);
+  r.skipped = r.skipped.filter(x => x !== st.id);
+  r.load = Math.max(0, r.load - c); r.prospects += c; r.arrivedAt = null; r.i++;
+  if (s) s.last = now();
+  save(); afterStep();
+  toast((auto ? 'Delivered automatically: ' : 'Delivered: ') + (s ? s.label : ''), 'Undo', () => undoSnap && restore(undoSnap));
+}
+function refillDone(auto) {
+  const r = D.run, st = curStep(); if (!r || !st || st.t !== 'r') return;
+  undoSnap = snapshot();
+  if (r.arrivedAt) { const secs = Math.round((now() - r.arrivedAt) / 1000); if (secs > 15 && secs < 3600) D.refills.push([now(), secs]); }
+  r.load = D.s.full; r.refills++; r.arrivedAt = null; r.i++;
+  save(); afterStep();
+  toast(auto ? 'Left the refill point – bag counted as full.' : 'Bag refilled.', 'Undo', () => undoSnap && restore(undoSnap));
+}
+function skip() {
+  const r = D.run, st = curStep(); if (!r || !st) return;
+  undoSnap = snapshot();
+  if (st.t === 's' && !r.skipped.includes(st.id)) r.skipped.push(st.id);
+  r.arrivedAt = null; r.i++; save(); afterStep();
+  toast('Skipped. Use Replan later to include it again.', 'Undo', () => undoSnap && restore(undoSnap));
+}
+function afterStep() {
+  const r = D.run;
+  if (r && r.i >= r.steps.length) {
+    const left = D.stops.filter(s => !s.off && !r.done.includes(s.id)).length;
+    drawStops(); render();
+    if (!left) { beep(1200); finishRound(true); return; }
+  }
+  legFor = null; if (me && D.run) loadLeg(); else legLine.setLatLngs([]);
+  drawStops(); render();
+}
+async function startRound(loadNow) {
+  const active = D.stops.filter(s => !s.off);
+  if (!active.length) { toast('Add some stops first (Stops tab → import district, or tap + on the map).'); return; }
+  if (!D.refill) { toast('Set a refill point first (Settings).'); return; }
+  setBusy('Finding your position…');
+  let from = D.s.startFrom === 'gps' ? await getFix() : null;
+  if (!from) { if (D.s.startFrom === 'gps') toast('No GPS fix yet – planning from the refill point.'); from = D.refill; }
+  setBusy('Planning the fastest route…'); await sleep(30);
+  const pl = plan({lat: from.lat, lng: from.lng}, loadNow, active);
+  D.run = {start: now(), steps: pl.steps, i: 0, load: loadNow, done: [], skipped: [], dist: 0, prospects: 0, refills: 0, arrivedAt: null, planned: pl.time, plannedDist: pl.dist};
+  preview = null; save(); setBusy(null);
+  startGps(); follow = true; $('#bLocate').classList.add('on'); keepAwake();
+  legFor = null; if (me) loadLeg();
+  drawStops(); render();
+  if (me) { map.setZoom(18, {animate: false}); followTo(me, false); }
+}
+async function replan() {
+  const r = D.run; if (!r) return;
+  const left = D.stops.filter(s => !s.off && !r.done.includes(s.id));
+  if (!left.length) { finishRound(true); return; }
+  const from = (me && now() - me.t < 60000) ? me : (curTarget() || D.refill);
+  setBusy('Replanning…'); await sleep(30);
+  const pl = plan({lat: from.lat, lng: from.lng}, r.load, left);
+  r.steps = r.steps.slice(0, r.i).concat(pl.steps); r.skipped = []; r.arrivedAt = null;
+  save(); setBusy(null); legFor = null; if (me) loadLeg(); drawStops(); render();
+  toast('New route: ' + left.length + ' stops, about ' + fmtDur(pl.time) + '.');
+}
+function finishRound(complete) {
+  const r = D.run; if (!r) return;
+  const sum = {start: r.start, end: now(), houses: r.done.length, prospects: r.prospects, dist: Math.round(r.dist), refills: r.refills, planned: Math.round(r.planned), complete: !!complete};
+  if (sum.houses) D.rounds.push(sum);
+  D.run = null; save();
+  legLine.setLatLngs([]); planLine.setLatLngs([]);
+  try { wake && wake.release(); } catch (e) {} wake = null;
+  drawStops(); render();
+  dialog(`<h2>${complete ? 'Round complete!' : 'Round ended'}</h2>
+    <div class="figs"><div class="fig or"><b>${sum.prospects}</b><span>prospects</span></div><div class="fig"><b>${sum.houses}</b><span>houses</span></div><div class="fig"><b>${fmtDur((sum.end - sum.start) / 1000)}</b><span>time</span></div>
+    <div class="fig"><b>${fmtDist(sum.dist)}</b><span>walked (GPS)</span></div><div class="fig"><b>${sum.refills}</b><span>refills</span></div><div class="fig"><b>${fmtDur(sum.planned)}</b><span>was estimated</span></div></div>`,
+    [{t: 'Close', cls: 'pri'}]);
+}
+
+/* ============ UI: sheet + tabs ============ */
+let tab = 'run', busy = null, loadNowVal = null;
+const body = $('#body'), sheet = $('#sheet');
+function setTab(t) {
+  tab = t; for (const b of document.querySelectorAll('#nav button')) b.setAttribute('aria-current', b.dataset.tab === t);
+  sheet.classList.toggle('tall', t !== 'run'); sheet.classList.remove('min'); sheet.scrollTop = 0; render();
+}
+document.querySelectorAll('#nav button').forEach(b => b.addEventListener('click', () => setTab(b.dataset.tab)));
+$('#grab').addEventListener('click', () => sheet.classList.toggle('min'));
+function setBusy(msg) { busy = msg; render(); }
+function render() {
+  if (tab === 'run') renderRun(); else if (tab === 'stops') renderStops(); else if (tab === 'stats') renderStats(); else renderSettings();
+}
+
+function previewFigs(pv) {
+  const end = now() + pv.time * 1000;
+  return `<div class="figs"><div class="fig hi"><b>${fmtDur(pv.time)}</b><span>estimated</span></div><div class="fig"><b>${fmtClock(end)}</b><span>finish</span></div><div class="fig"><b>${fmtDist(pv.dist)}</b><span>walking</span></div>
+    <div class="fig"><b>${pv.steps.filter(s => s.t === 's').length}</b><span>stops</span></div><div class="fig"><b>${pv.refills}</b><span>refills</span></div><div class="fig"><b>${Math.round(stopSec())} s</b><span>per stop</span></div></div>`;
+}
+function renderRun() {
+  if (busy) { body.innerHTML = `<h2>${esc(busy)}</h2>`; return; }
+  const r = D.run;
+  if (!r) {
+    const act = D.stops.filter(s => !s.off), need = act.reduce((a, s) => a + (s.count || 1), 0);
+    const loadVal = loadNowVal ?? D.s.full;
+    body.innerHTML = `<h2>Next round</h2>
+      <div class="figs"><div class="fig or"><b>${act.length}</b><span>houses</span></div><div class="fig"><b>${need}</b><span>prospects</span></div><div class="fig"><b>${Math.ceil(need / Math.max(1, D.s.full))}</b><span>bag loads</span></div></div>
+      <label class="f">Prospects in your bag now <input type="number" id="loadNow" min="0" inputmode="numeric" value="${loadVal}"></label>
+      ${preview ? `<div id="pv">${previewFigs(preview)}</div>` : `<p class="mute">${D.refill ? 'Plan to see the route, the time it will take and how often you refill.' : 'Set your refill point in Settings first.'}</p>`}
+      <div class="btns"><button class="btn grow" id="bPlan">Plan route</button><button class="btn pri grow" id="bStart">Start round</button></div>`;
+    $('#bPlan').onclick = async () => {
+      const ld = Math.max(0, +$('#loadNow').value || 0);
+      if (!act.length) return toast('No stops yet – import your district in the Stops tab.');
+      if (!D.refill) return toast('Set a refill point in Settings.');
+      setBusy('Finding your position…');
+      let from = D.s.startFrom === 'gps' ? await getFix(6000) : null; if (!from) from = D.refill;
+      setBusy('Planning the fastest route…'); await sleep(30);
+      preview = plan({lat: from.lat, lng: from.lng}, ld, act); preview.from = {lat: from.lat, lng: from.lng};
+      setBusy(null); drawStops(); fitAll();
+    };
+    $('#bStart').onclick = () => startRound(Math.max(0, +$('#loadNow').value || 0));
+    $('#loadNow').oninput = () => { loadNowVal = Math.max(0, +$('#loadNow').value || 0); if (preview) { preview = null; drawStops(); const pv = $('#pv'); if (pv) pv.innerHTML = '<p class="mute">Bag changed – plan again.</p>'; } };
+    return;
+  }
+  const st = curStep(), tg = curTarget(), isR = st && st.t === 'r';
+  if (!st) {
+    const left = D.stops.filter(s => !s.off && !r.done.includes(s.id)).length;
+    body.innerHTML = `<h2>All planned stops done</h2><p class="mute">${left} house${left === 1 ? '' : 's'} still open (skipped). Replan to deliver them now, or end the round.</p>
+      <div class="btns"><button class="btn pri grow" id="bReplan">Replan</button><button class="btn grow warn" id="bEnd">End round</button></div>`;
+    $('#bReplan').onclick = replan; $('#bEnd').onclick = () => finishRound(false);
+    return;
+  }
+  const total = r.steps.filter(s => s.t === 's').length;
+  const lv = level(r.load);
+  body.innerHTML = `
+    <div class="next ${r.arrivedAt ? 'at' : isR ? 'rf' : ''}" id="nextBox">
+      <div><div class="k" id="nextK"></div><div class="t">${esc(isR ? 'Refill point' : tg ? tg.label : 'Done')}${!isR && tg && (tg.count || 1) > 1 ? ' · ' + tg.count + '×' : ''}</div>${tg && tg.note ? `<div class="k">${esc(tg.note)}</div>` : ''}</div>
+      <div class="d" id="nextD">–</div></div>
+    <div class="row"><span class="chip ${lv}">${LV[lv]} · ${r.load}</span><span class="chip" id="cSpeed">– km/h</span><span class="chip">${r.done.length}/${total} houses</span><span class="chip" id="cEl"></span></div>
+    <div class="figs"><div class="fig hi"><b id="fLeft">–</b><span>time left</span></div><div class="fig"><b id="fEnd">–</b><span>finish</span></div><div class="fig"><b id="fWalk">${fmtDist(r.dist)}</b><span>walked</span></div></div>
+    <div class="btns">
+      ${isR ? `<button class="btn big dark" id="bMain">Bag refilled</button>` : `<button class="btn big pri" id="bMain">Delivered</button>`}
+      <button class="btn grow" id="bSkip">Skip</button><button class="btn grow" id="bReplan">Replan</button><button class="btn grow warn" id="bEnd">End</button>
+    </div>`;
+  $('#bMain').onclick = () => isR ? refillDone(false) : delivered(false);
+  $('#bSkip').onclick = skip;
+  $('#bReplan').onclick = replan;
+  $('#bEnd').onclick = () => dialog('<h2>End this round?</h2><p class="mute">What you delivered so far is kept in your stats.</p>', [{t: 'Keep going'}, {t: 'End round', cls: 'pri', fn: () => finishRound(false)}]);
+  tick();
+}
+function tick() {
+  const r = D.run; if (!r || tab !== 'run' || busy || !$('#nextD')) return;
+  const tg = curTarget(), st = curStep();
+  const dist = tg && me ? hav(me, tg) : null;
+  $('#nextD').textContent = r.arrivedAt ? fmtDur((now() - r.arrivedAt) / 1000) : (legM != null && dist != null && dist > 40 ? fmtDist(legM) : fmtDist(dist));
+  $('#nextK').textContent = r.arrivedAt ? (st.t === 'r' ? 'Refilling…' : 'At the house…') : st && st.t === 'r' ? 'Go refill your bag' : 'Next house';
+  $('#cSpeed').textContent = liveSpeed != null ? (liveSpeed * 3.6).toFixed(1) + ' km/h' : 'speed –';
+  $('#cEl').textContent = fmtDur((now() - r.start) / 1000);
+  const from = me || tg || D.refill;
+  if (from) {
+    const sim = simulate(from, r.load, r.steps.slice(r.i));
+    $('#fLeft').textContent = fmtDur(sim.time); $('#fEnd').textContent = fmtClock(now() + sim.time * 1000);
+  }
+  $('#fWalk').textContent = fmtDist(r.dist);
+}
+setInterval(tick, 1000);
+
+/* ---- Stops tab ---- */
+function renderStops() {
+  const groups = new Map();
+  for (const s of D.stops) { const k = s.street || streetOf(s.label); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(s); }
+  const keys = [...groups.keys()].sort((a, b) => a.localeCompare(b, 'de'));
+  const hnSort = (a, b) => (parseInt(baseHn(a.hn || a.label.split(' ').pop())) || 0) - (parseInt(baseHn(b.hn || b.label.split(' ').pop())) || 0) || a.label.localeCompare(b.label, 'de');
+  const act = D.stops.filter(s => !s.off);
+  body.innerHTML = `<h2>Stops</h2>
+    <p class="mute">${D.stops.length} saved · ${act.length} in the round · ${act.reduce((a, s) => a + (s.count || 1), 0)} prospects</p>
+    <div class="btns"><button class="btn pri grow" id="bImport">Import district from PDF</button><button class="btn grow" id="bAddAddr">Add by address</button></div>
+    <p class="note">Or tap <b>+</b> on the map, then tap a house. In that mode you can also drag stops to the right spot.</p>
+    <input type="search" id="stopFilter" placeholder="Filter stops" style="margin:8px 0">
+    <div id="stopGroups">${keys.map(k => {
+      const list = groups.get(k).sort(hnSort), on = list.filter(s => !s.off).length;
+      return `<details class="st"><summary>${esc(k)}<span>${on}/${list.length}</span></summary><ul class="list">${list.map(s => `
+        <li data-id="${s.id}" data-q="${esc(s.label.toLowerCase())}"><i class="dot ${s.off ? 'off' : D.run && D.run.done.includes(s.id) ? 'done' : ''}"></i><span class="nm">${esc(s.label)}${(s.count || 1) > 1 ? ' · ' + s.count + '×' : ''}<small>${s.off ? 'Not in round' : s.last ? 'Last: ' + new Date(s.last).toLocaleDateString() : 'Not delivered yet'}${s.note ? ' · ' + esc(s.note) : ''}</small></span><button class="btn" data-edit="${s.id}">Edit</button></li>`).join('')}</ul></details>`;
+    }).join('')}</div>
+    ${D.stops.length ? `<div class="btns"><button class="btn warn" id="bClear">Delete all stops</button></div>` : ''}`;
+  $('#bImport').onclick = importDistrict;
+  $('#bAddAddr').onclick = () => searchDialog('stop');
+  body.querySelectorAll('[data-edit]').forEach(b => b.onclick = () => openStop(+b.dataset.edit));
+  $('#stopFilter').oninput = e => {
+    const q = e.target.value.toLowerCase().trim();
+    body.querySelectorAll('.list li').forEach(li => li.style.display = !q || li.dataset.q.includes(q) ? '' : 'none');
+    body.querySelectorAll('details.st').forEach(d => { d.open = !!q && [...d.querySelectorAll('li')].some(li => li.style.display !== 'none'); });
+  };
+  if ($('#bClear')) $('#bClear').onclick = () => dialog('<h2>Delete all stops?</h2><p class="mute">Your stats stay. This cannot be undone.</p>', [{t: 'Cancel'}, {t: 'Delete all', cls: 'pri', fn: () => { D.stops = []; D.run = null; preview = null; save(); drawStops(); render(); }}]);
+}
+const streetOf = label => String(label).replace(/\s+\d+\s*[a-zA-Z]?(\s*[-\/]\s*\d+\s*[a-zA-Z]?)?$/, '').trim() || 'Other';
+function addStop(p, label, extra = {}) {
+  const s = {id: D.nid++, lat: p.lat, lng: p.lng, label: label || 'Stop ' + D.nid, count: 1, off: false, note: '', ...extra};
+  s.street = s.street || streetOf(s.label);
+  D.stops.push(s); preview = null; save(); return s;
+}
+function openStop(id) {
+  const s = stopById(id); if (!s) return;
+  const running = D.run && curStep() && curStep().t === 's' && curStep().id === id;
+  const inRun = D.run && !D.run.done.includes(id);
+  dialog(`<h2>${esc(s.label)}</h2>
+    <label class="f" style="display:block;border:0">Name / address<input type="text" id="eLabel" value="${esc(s.label)}"></label>
+    <label class="f">Prospects for this house <input type="number" id="eCount" min="1" inputmode="numeric" value="${s.count || 1}"></label>
+    <label class="f">Skip this house (no ads sign, empty…) <input type="checkbox" id="eOff" ${s.off ? 'checked' : ''}></label>
+    <label class="f" style="display:block">Note<input type="text" id="eNote" value="${esc(s.note || '')}" placeholder="e.g. mailbox at the back"></label>
+    <p class="note">${D.log.filter(e => e[1] === id).length} deliveries here${s.last ? ', last ' + new Date(s.last).toLocaleString() : ''}.</p>`,
+    [{t: 'Delete', cls: 'warn', fn: () => { D.stops = D.stops.filter(x => x.id !== id); if (D.run) D.run.steps = D.run.steps.filter((st, k) => k < D.run.i || st.id !== id); preview = null; save(); drawStops(); render(); }},
+     ...(inRun && !running ? [{t: 'Delivered', fn: () => { markOutOfOrder(id); }}] : []),
+     {t: 'Save', cls: 'pri', fn: () => {
+       s.label = $('#eLabel').value.trim() || s.label; s.street = streetOf(s.label);
+       s.count = Math.max(1, Math.round(+$('#eCount').value || 1)); s.off = $('#eOff').checked; s.note = $('#eNote').value.trim();
+       preview = null; save(); drawStops(); render();
+     }}]);
+}
+function markOutOfOrder(id) { // delivered a house that isn't the current target
+  const r = D.run, s = stopById(id); if (!r || !s || r.done.includes(id)) return;
+  undoSnap = snapshot();
+  D.log.push([now(), id, s.count || 1, null]); r.done.push(id); r.load = Math.max(0, r.load - (s.count || 1)); r.prospects += s.count || 1; s.last = now();
+  const k = r.steps.findIndex((st, j) => j >= r.i && st.t === 's' && st.id === id); if (k >= 0) r.steps.splice(k, 1);
+  r.skipped = r.skipped.filter(x => x !== id);
+  save(); afterStep(); toast('Delivered: ' + s.label, 'Undo', () => undoSnap && restore(undoSnap));
+}
+async function importDistrict() {
+  const wanted = districtWanted();
+  const names = [...wanted.keys()];
+  const total = [...wanted.values()].reduce((a, s) => a + s.size, 0);
+  dialog(`<h2>Import district</h2><p>Loads every house of your PDF district (${names.length} streets, up to ${total} numbers) from OpenStreetMap and puts them on the map.</p><p class="note">Streets: ${esc(names.join(', '))}. Houses you already have are not added twice.</p>`,
+    [{t: 'Cancel'}, {t: 'Import', cls: 'pri', fn: () => doImport(wanted)}]);
+}
+async function doImport(wanted) {
+  setTab('stops'); body.innerHTML = '<h2>Loading houses…</h2><p class="mute">Asking OpenStreetMap for the addresses in Langen-Linden. This takes up to 30 seconds.</p>';
+  const re = [...wanted.keys()].map(s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
+  const q = `[out:json][timeout:60];nwr["addr:street"~"^(${re})$"]["addr:housenumber"](49.975,8.635,50.012,8.700);out center tags;`;
+  let data;
+  try { data = await overpass(q); } catch (e) { render(); toast('Could not reach OpenStreetMap. Check your internet and try again.'); return; }
+  const found = new Map(); // street|hn -> point
+  for (const el of data.elements || []) {
+    const t = el.tags || {}, st = t['addr:street'], pc = t['addr:postcode'];
+    if (pc && pc !== '63225') continue;
+    const set = wanted.get(st); if (!set) continue;
+    const lat = el.lat ?? (el.center && el.center.lat), lng = el.lon ?? (el.center && el.center.lon); if (lat == null) continue;
+    for (const raw of String(t['addr:housenumber']).split(/[;,]/)) {
+      const h = normHn(raw); if (!h) continue;
+      const parts = h.includes('-') ? h.split('-') : [h];
+      if (!parts.some(x => set.has(x) || set.has(baseHn(x)))) continue;
+      const key = st + '|' + h, prev = found.get(key);
+      if (!prev || (el.type === 'node' && prev.type !== 'node')) found.set(key, {lat, lng, st, hn: raw.trim(), type: el.type});
+    }
+  }
+  const have = new Set(D.stops.map(s => s.label.toLowerCase().replace(/\s+/g, ' ')));
+  let added = 0;
+  for (const f of found.values()) {
+    const label = f.st + ' ' + f.hn;
+    if (have.has(label.toLowerCase())) continue;
+    addStop({lat: f.lat, lng: f.lng}, label, {street: f.st, hn: f.hn}); have.add(label.toLowerCase()); added++;
+  }
+  const gotBase = new Map(); for (const f of found.values()) { if (!gotBase.has(f.st)) gotBase.set(f.st, new Set()); gotBase.get(f.st).add(normHn(f.hn)); gotBase.get(f.st).add(baseHn(normHn(f.hn))); }
+  const missing = []; for (const [st, set] of wanted) for (const h of set) if (!(gotBase.get(st) || new Set()).has(h)) missing.push(st + ' ' + h.toUpperCase());
+  save(); drawStops(); render(); fitAll();
+  dialog(`<h2>${added} houses added</h2>
+    <p>Check the map: tap a pin to set how many prospects a house gets (apartment blocks) or to skip it.</p>
+    ${missing.length ? `<p class="note">Not found on OpenStreetMap (${missing.length}). Many of these numbers simply don't exist, because the PDF lists ranges. If one does exist, add it with <b>+</b> on the map: ${esc(missing.join(', '))}</p>` : ''}`, [{t: 'OK', cls: 'pri'}]);
+}
+function searchDialog(target = 'stop') {
+  dialog(`<h2>${target === 'refill' ? 'Refill point address' : target === 'home' ? 'Home address' : 'Find an address'}</h2>
+    <form id="sForm" class="row"><input type="search" id="sQ" placeholder="e.g. Beethovenstraße 12, Langen" style="flex:1"><button class="btn pri">Search</button></form>
+    <ul class="list" id="sRes"></ul>`, [{t: 'Close'}]);
+  const f = $('#sForm'); $('#sQ').focus();
+  f.onsubmit = async e => {
+    e.preventDefault(); const q = $('#sQ').value.trim(); if (!q) return;
+    $('#sRes').innerHTML = '<li class="mute">Searching…</li>';
+    let res = []; try { res = await geoSearch(/langen/i.test(q) ? q : q + ', Langen'); } catch (err) { $('#sRes').innerHTML = '<li class="mute">Search failed – check your internet.</li>'; return; }
+    if (!res.length) { $('#sRes').innerHTML = '<li class="mute">Nothing found.</li>'; return; }
+    $('#sRes').innerHTML = res.map((x, i) => `<li><span class="nm">${esc(x.label)}<small>${esc(x.full)}</small></span><button class="btn pri" data-i="${i}">${target === 'stop' ? 'Add' : 'Use'}</button></li>`).join('');
+    $('#sRes').querySelectorAll('[data-i]').forEach(b => b.onclick = () => {
+      const x = res[+b.dataset.i]; closeDialog();
+      if (target === 'refill') { D.refill = {lat: x.lat, lng: x.lng, label: x.label}; preview = null; save(); drawStops(); render(); }
+      else if (target === 'home') { D.home = {lat: x.lat, lng: x.lng, label: x.label}; D.s.homeAddr = x.label; save(); drawStops(); render(); }
+      else { const s = addStop(x, x.label); drawStops(); render(); toast('Added ' + s.label); }
+      map.setView([x.lat, x.lng], 18);
+    });
+  };
+}
+
+/* ---- Stats tab ---- */
+function renderStats() {
+  const t = now(), today = dayStart(t), dow = new Date(t).getDay();
+  const sum = (a, b = Infinity) => D.log.reduce((n, e) => e[0] >= a && e[0] < b ? n + e[2] : n, 0);
+  const houses = (a, b = Infinity) => D.log.filter(e => e[0] >= a && e[0] < b).length;
+  const day = 864e5;
+  let wkStart, wkEnd, wkLabel;
+  if (dow === 6 || dow === 0) { wkStart = dow === 6 ? today : dayStart(today - day); wkEnd = Infinity; wkLabel = 'This weekend'; }
+  else { wkStart = dayStart(today - (dow + 1) * day); wkEnd = dayStart(wkStart + 2.5 * day); wkLabel = 'Last weekend'; }
+  const monday = dayStart(today - ((dow + 6) % 7) * day);
+  const life = sum(0), lifeH = D.log.length;
+  const distAll = D.rounds.reduce((a, r) => a + (r.dist || 0), 0) + (D.run ? D.run.dist : 0);
+  const timeAll = D.rounds.reduce((a, r) => a + (r.end - r.start), 0) / 1000;
+  const days = []; for (let k = 13; k >= 0; k--) { const a = dayStart(today - k * day + 3600e3); days.push({a, n: sum(a, dayStart(a + day + 3600e3)), d: new Date(a)}); }
+  const mx = Math.max(1, ...days.map(x => x.n));
+  const ss = D.log.filter(e => e[3] != null).map(e => e[3]);
+  const rf = D.refills.map(e => e[1]);
+  const lvs = ['full', 'medium', 'empty'], maxSp = Math.max(6, ...lvs.map(l => (measured(l) || 0) * 3.6), D.s.spFull, D.s.spMed, D.s.spEmpty);
+  body.innerHTML = `<h2>Stats</h2>
+    <div class="figs"><div class="fig or"><b>${sum(wkStart, wkEnd)}</b><span>${wkLabel}</span></div><div class="fig"><b>${sum(today)}</b><span>today</span></div><div class="fig"><b>${sum(monday)}</b><span>this week</span></div>
+    <div class="fig hi"><b>${life}</b><span>lifetime prospects</span></div><div class="fig"><b>${lifeH}</b><span>house visits</span></div><div class="fig"><b>${D.rounds.length}</b><span>rounds</span></div>
+    <div class="fig"><b>${fmtDist(distAll)}</b><span>walked</span></div><div class="fig"><b>${fmtDur(timeAll)}</b><span>on rounds</span></div><div class="fig"><b>${ss.length ? Math.round(median(ss)) + ' s' : '–'}</b><span>per house</span></div></div>
+    <h3>Last 14 days</h3>
+    <div class="bars">${days.map(x => `<div class="${[0, 6].includes(x.d.getDay()) ? 'we' : ''}" style="height:${x.n / mx * 100}%" title="${x.n}"></div>`).join('')}</div>
+    <div class="bl">${days.map(x => `<span>${x.d.getDate()}</span>`).join('')}</div>
+    <p class="note">Orange = weekend. Best day: ${Math.max(...days.map(x => x.n))} prospects.</p>
+    <h3>Walking speed by bag</h3>
+    ${lvs.map(l => { const m = measured(l), v = (m || manual(l)) * 3.6; return `<div class="spd"><span>${LV[l]}</span><span class="tr"><i style="width:${v / maxSp * 100}%"></i></span><span><b>${v.toFixed(1)}</b> km/h</span></div>
+      <p class="note" style="margin:-2px 0 6px">${m ? 'Measured over ' + fmtDur(D.spd[l].s) + ' (' + fmtDist(D.spd[l].m) + ')' : 'Your setting – measured after 2 min of walking at this bag level'}</p>`; }).join('')}
+    <h3>Refills</h3>
+    <p class="mute">${rf.length ? 'Measured: ' + fmtDur(median(rf)) + ' on average (' + rf.length + ' refills). Your setting: ' + D.s.refillMin + ' min.' : 'No refill measured yet. Your setting: ' + D.s.refillMin + ' min.'}</p>
+    ${rf.length ? `<div class="btns"><button class="btn" id="bUseRf">Use measured refill time</button></div>` : ''}
+    <h3>Rounds</h3>
+    <ul class="list">${D.rounds.slice(-12).reverse().map(r => `<li><span class="nm">${new Date(r.start).toLocaleDateString()} · ${r.prospects} prospects<small>${fmtDur((r.end - r.start) / 1000)} (estimated ${fmtDur(r.planned)}) · ${fmtDist(r.dist)} · ${r.refills} refills</small></span></li>`).join('') || '<li class="mute">No rounds yet.</li>'}</ul>`;
+  if ($('#bUseRf')) $('#bUseRf').onclick = () => { D.s.refillMin = Math.round(median(rf) / 6) / 10; save(); render(); toast('Refill time set to ' + D.s.refillMin + ' min.'); };
+}
+
+/* ---- Settings tab ---- */
+const FIELDS = [
+  ['Bag', [['full', 'Prospects in a full bag', 'n'], ['medium', 'Prospects in a medium bag', 'n'], ['empty', 'Prospects when nearly empty', 'n']]],
+  ['Walking speed (km/h)', [['spFull', 'With a full bag', 'd'], ['spMed', 'With a medium bag', 'd'], ['spEmpty', 'With a nearly empty bag', 'd'], ['useMeasured', 'Use my measured speeds when there are enough', 'b']]],
+  ['Times', [['refillMin', 'Refill time (minutes)', 'd'], ['deliverSec', 'Time per house until measured (seconds)', 'n']]],
+  ['Delivery detection', [['auto', 'Detect deliveries with GPS', 'b'], ['radius', 'Arrival radius (meters)', 'n'], ['sound', 'Beep on arrival', 'b']]],
+  ['Route', [['detour', 'Street detour factor (1.0 = straight line)', 'd'], ['startFrom', 'Start the route from', 'sel']]],
+];
+function renderSettings() {
+  body.innerHTML = `<h2>Settings</h2>
+    <h3>Places</h3>
+    <ul class="list">
+      <li><span class="nm">Refill point<small>${D.refill ? esc(D.refill.label || 'Set on the map') : 'Not set'}</small></span><button class="btn" data-pl="refill-map">Map</button><button class="btn" data-pl="refill-gps">GPS</button><button class="btn" data-pl="refill-addr">Address</button></li>
+      <li><span class="nm">Home / map centre<small>${D.home ? esc(D.home.label || D.s.homeAddr) : esc(D.s.homeAddr)}</small></span><button class="btn" data-pl="home-addr">Change</button></li>
+    </ul>
+    ${FIELDS.map(([h, fs]) => `<h3>${h}</h3>` + fs.map(([k, lab, ty]) => ty === 'b' ? `<label class="f">${lab}<input type="checkbox" id="s_${k}" ${D.s[k] ? 'checked' : ''}></label>`
+      : ty === 'sel' ? `<label class="f">${lab}<select id="s_${k}"><option value="gps" ${D.s[k] === 'gps' ? 'selected' : ''}>My GPS position</option><option value="refill" ${D.s[k] === 'refill' ? 'selected' : ''}>Refill point</option></select></label>`
+      : `<label class="f">${lab}<input type="number" id="s_${k}" inputmode="decimal" step="${ty === 'd' ? '0.1' : '1'}" min="0" value="${D.s[k]}"></label>`).join('')).join('')}
+    <p class="note">The bag levels decide which walking speed is used: above halfway between full and medium counts as full, above halfway between medium and nearly empty counts as medium.</p>
+    <h3>Backup</h3>
+    <p class="note">Everything is stored only on this phone. Copy a backup now and then.</p>
+    <div class="btns"><button class="btn" id="bExport">Export backup</button><button class="btn" id="bImportB">Restore backup</button><button class="btn" id="bResetSpd">Reset measured speeds</button></div>
+    ${installEvt ? '<div class="btns"><button class="btn pri" id="bInstall">Install app</button></div>' : '<p class="note">To install: Chrome menu ⋮ → Add to Home screen.</p>'}`;
+  for (const [, fs] of FIELDS) for (const [k, , ty] of fs) {
+    const el = $('#s_' + k);
+    el.onchange = () => {
+      if (ty === 'b') D.s[k] = el.checked; else if (ty === 'sel') D.s[k] = el.value;
+      else { const v = parseFloat(el.value); if (isFinite(v) && v >= 0) D.s[k] = v; else el.value = D.s[k]; }
+      if (k === 'full') D.s.full = Math.max(1, Math.round(D.s.full));
+      preview = null; save();
+    };
+  }
+  body.querySelectorAll('[data-pl]').forEach(b => b.onclick = async () => {
+    const a = b.dataset.pl;
+    if (a === 'refill-map') { setPick('refill'); }
+    else if (a === 'refill-gps') { const f = await getFix(); if (!f) return toast('No GPS fix yet.'); D.refill = {lat: f.lat, lng: f.lng, label: 'My position (' + new Date().toLocaleDateString() + ')'}; preview = null; save(); drawStops(); render(); toast('Refill point set to your position.'); }
+    else if (a === 'refill-addr') searchDialog('refill');
+    else if (a === 'home-addr') searchDialog('home');
+  });
+  $('#bExport').onclick = () => {
+    const json = JSON.stringify(D);
+    const url = URL.createObjectURL(new Blob([json], {type: 'application/json'}));
+    dialog(`<h2>Backup</h2><textarea id="bx" readonly>${esc(json)}</textarea><div class="btns"><button class="btn pri" id="bCopy">Copy</button><a class="btn" style="display:inline-flex;align-items:center;text-decoration:none" href="${url}" download="prospekt-run-backup-${new Date().toISOString().slice(0, 10)}.json">Download file</a></div>`, [{t: 'Close'}]);
+    $('#bCopy').onclick = async () => { try { await navigator.clipboard.writeText(json); toast('Backup copied.'); } catch (e) { $('#bx').select(); toast('Select all and copy by hand.'); } };
+  };
+  $('#bImportB').onclick = () => {
+    dialog(`<h2>Restore backup</h2><p class="mute">Paste a backup, or choose the file. This replaces all data on this phone.</p><textarea id="bi"></textarea><input type="file" id="bf" accept="application/json,.json" style="margin-top:8px">`,
+      [{t: 'Cancel'}, {t: 'Restore', cls: 'pri', fn: () => { try { D = migrate(JSON.parse($('#bi').value)); saveNow(); preview = null; drawStops(); render(); toast('Backup restored.'); } catch (e) { toast('That backup could not be read.'); } }}]);
+    $('#bf').onchange = async e => { const f = e.target.files[0]; if (f) $('#bi').value = await f.text(); };
+  };
+  $('#bResetSpd').onclick = () => dialog('<h2>Reset measured speeds?</h2>', [{t: 'Cancel'}, {t: 'Reset', cls: 'pri', fn: () => { for (const k in D.spd) D.spd[k] = {m: 0, s: 0}; save(); render(); }}]);
+  if ($('#bInstall')) $('#bInstall').onclick = async () => { installEvt.prompt(); installEvt = null; render(); };
+}
+let installEvt = null;
+addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; if (tab === 'set') render(); });
+
+/* ============ map buttons & tap modes ============ */
+function banner(msg) { const b = $('#modeBanner'); b.textContent = msg || ''; b.style.display = msg ? 'block' : 'none'; }
+function setPick(what) { pickMode = what; editMode = false; $('#bAdd').classList.remove('on'); banner(what === 'refill' ? 'Tap the map where you refill your bag' : null); sheet.classList.add('min'); drawStops(); }
+async function onMapTap(ll) {
+  if (pickMode === 'refill') {
+    D.refill = {lat: ll.lat, lng: ll.lng, label: (await geoReverse(ll)) || 'Point on the map'};
+    pickMode = null; banner(null); preview = null; save(); sheet.classList.remove('min'); drawStops(); render(); toast('Refill point set.'); return;
+  }
+  if (editMode) {
+    const s = addStop(ll, null); drawStops(); render();
+    const lab = await geoReverse(ll);
+    if (lab) { s.label = lab; s.street = streetOf(lab); save(); drawStops(); render(); }
+    toast('Added ' + s.label, 'Undo', () => { D.stops = D.stops.filter(x => x.id !== s.id); save(); drawStops(); render(); });
+  }
+}
+$('#bAdd').onclick = () => { editMode = !editMode; pickMode = null; $('#bAdd').classList.toggle('on', editMode); banner(editMode ? 'Tap a house to add it · drag pins to move them' : null); drawStops(); };
+$('#bLocate').onclick = async () => { follow = true; $('#bLocate').classList.add('on'); startGps(); const f = await getFix(); if (f) { map.setZoom(Math.max(map.getZoom(), 17), {animate: false}); followTo(f, false); } else toast('Waiting for GPS…'); };
+$('#bSearch').onclick = () => searchDialog('stop');
+$('#bFit').onclick = fitAll;
+
+/* ============ dialog + toast ============ */
+function dialog(html, buttons) {
+  $('#dlgBox').innerHTML = html + `<div class="btns" style="margin-top:16px">${buttons.map((b, i) => `<button class="btn grow ${b.cls || ''}" data-b="${i}">${esc(b.t)}</button>`).join('')}</div>`;
+  $('#dlg').classList.add('open');
+  $('#dlgBox').querySelectorAll('[data-b]').forEach(el => el.onclick = () => { const b = buttons[+el.dataset.b]; closeDialog(); b.fn && b.fn(); });
+}
+function closeDialog() { $('#dlg').classList.remove('open'); }
+$('#dlg').addEventListener('click', e => { if (e.target.id === 'dlg') closeDialog(); });
+let toastT = 0;
+function toast(msg, btn, fn) {
+  $('#toastMsg').textContent = msg; const b = $('#toastBtn');
+  b.style.display = btn ? '' : 'none'; b.textContent = btn || ''; b.onclick = () => { $('#toast').classList.remove('open'); fn && fn(); };
+  $('#toast').classList.add('open'); clearTimeout(toastT); toastT = setTimeout(() => $('#toast').classList.remove('open'), btn ? 6000 : 3500);
+}
+
+/* ============ start ============ */
+async function boot() {
+  drawStops(); render();
+  if (D.run) { startGps(); follow = true; $('#bLocate').classList.add('on'); keepAwake(); }
+  else if (navigator.permissions) { try { const p = await navigator.permissions.query({name: 'geolocation'}); if (p.state === 'granted') startGps(); } catch (e) {} }
+  if (!D.home) {
+    try {
+      const r = await geoSearch(D.s.homeAddr);
+      if (r[0]) { D.home = {lat: r[0].lat, lng: r[0].lng, label: r[0].label}; if (!D.refill) D.refill = {lat: r[0].lat, lng: r[0].lng, label: r[0].label + ' (home)'}; save(); drawStops(); render(); if (!D.stops.length) map.setView([D.home.lat, D.home.lng], 17); }
+    } catch (e) {}
+  } else if (D.stops.length) fitAll();
+  let seen = true; try { seen = !!localStorage.getItem(KEY + '.hello'); localStorage.setItem(KEY + '.hello', '1'); } catch (e) {}
+  if (!D.stops.length && !seen) {
+    dialog(`<h2>Welcome to Prospekt Run</h2><p>Your district from the PDF (Langen-Linden, 12 streets) is ready to import. Your refill point starts at Beethovenstraße 12 – change it in Settings.</p><p class="mute">During a round keep the app open: it keeps the screen on, follows your GPS, and marks a house as delivered when you walk up to it and leave again.</p>`,
+      [{t: 'Later'}, {t: 'Import district', cls: 'pri', fn: importDistrict}]);
+  }
+}
+if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+boot();
+}
+</script>
+</body>
+</html>

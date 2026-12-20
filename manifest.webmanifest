@@ -1,0 +1,15 @@
+{
+  "name": "Prospekt Run",
+  "short_name": "Prospekt Run",
+  "description": "Plan and walk your prospect delivery round: stops, refills, fastest route, live GPS and stats.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0f1d4a",
+  "theme_color": "#0f1d4a",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}
